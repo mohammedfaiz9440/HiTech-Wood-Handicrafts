@@ -21,6 +21,16 @@ export const ProductSpecsTabs: React.FC<ProductSpecsTabsProps> = ({ product }) =
         { label: "Legs", value: "Solid turned cylindrical teakwood legs with protective floor pads" },
       ];
     }
+    if (lowerName.includes("dining chair") || lowerName.includes("cane-back")) {
+      return [
+        { label: "Overall Dimensions", value: "19\" Width × 20\" Depth × 35\" Total Height" },
+        { label: "Seat Height", value: "18.5\" ergonomic dining height" },
+        { label: "Backrest", value: "Hand-woven natural octagonal rattan cane webbing" },
+        { label: "Seat Cushioning", value: "High-density foam padded seat with vintage floral fabric" },
+        { label: "Frame & Legs", value: "Solid seasoned hardwood in dark walnut finish with tapered legs" },
+        { label: "Custom Options", value: "Custom upholstery fabric and wood polish available on order" },
+      ];
+    }
 
     switch (category.toLowerCase()) {
       case "doors":

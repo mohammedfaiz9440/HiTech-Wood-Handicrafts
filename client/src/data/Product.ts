@@ -25,6 +25,8 @@ import teakCaneBedsideTable2 from "../assets/images/teak-cane-bedside-table-2.jp
 import teakCaneBedsideTable3 from "../assets/images/teak-cane-bedside-table-3.jpg";
 import teakCaneBedsideTable4 from "../assets/images/teak-cane-bedside-table-4.jpg";
 import teakCaneBedsideTable5 from "../assets/images/teak-cane-bedside-table-5.jpg";
+import walnutCaneDiningChair1 from "../assets/images/walnut-cane-dining-chair-1.jpg";
+import walnutCaneDiningChair2 from "../assets/images/walnut-cane-dining-chair-2.jpg";
 
 export interface Product {
   id: number;
@@ -228,6 +230,16 @@ export const products: Product[] = [
     ],
     description:
       "Artisan-crafted from 100% solid seasoned teak wood featuring an exquisite hand-woven natural rattan cane drawer front. Built with a smooth telescopic metal slider, a spacious lower open cubby shelf, and protective raised side rims. Finished in a warm natural polish that highlights the authentic teak wood grain.",
+  },
+  {
+    id: 24,
+    name: "Dark Walnut Cane-Back Upholstered Dining Chair",
+    price: "₹7,500",
+    category: "Dining",
+    image: walnutCaneDiningChair1,
+    galleryImages: [walnutCaneDiningChair1, walnutCaneDiningChair2],
+    description:
+      "Handcrafted from solid seasoned hardwood in a rich dark walnut finish, featuring a breathable hand-woven natural rattan cane backrest and a plush cushioned seat upholstered in vintage floral fabric. Built with tapered solid wood legs and mortise-and-tenon joinery for lasting comfort and elegance.",
   },
 ];
 
