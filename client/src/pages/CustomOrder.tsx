@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import {
   Send,
   MessageCircle,
@@ -12,90 +12,115 @@ import { db } from "../../firebase/firebase";
 
 interface CustomOrderFormData {
   fullName: string;
-  email: string;
-  phone: string;
   furnitureType: string;
-  material: string;
-  dimensions: string;
-  estimatedBudget: string;
-  requirements: string;
 }
 
 const initialForm: CustomOrderFormData = {
   fullName: "",
-  email: "",
-  phone: "",
   furnitureType: "",
-  material: "",
-  dimensions: "",
-  estimatedBudget: "",
-  requirements: "",
 };
 
 export default function CustomOrder() {
   const { user } = useAuth();
+  const headingId = useId();
+  const fullNameId = useId();
+  const fullNameErrorId = useId();
+  const furnitureTypeId = useId();
+  const furnitureErrorId = useId();
+  const photosId = useId();
+  const photosLabelId = useId();
+
+  const fullNameRef = useRef<HTMLInputElement>(null);
+  const furnitureTypeRef = useRef<HTMLSelectElement>(null);
+
   const [formData, setFormData] = useState<CustomOrderFormData>({
     ...initialForm,
     fullName: user?.displayName || "",
-    email: user?.email || "",
   });
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [fileNames, setFileNames] = useState<string[]>([]);
+  const [touched, setTouched] = useState<{ fullName: boolean; furnitureType: boolean }>({
+    fullName: false,
+    furnitureType: false,
+  });
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const fullNameInvalid =
+    (touched.fullName || submitAttempted) && !formData.fullName.trim();
+  const furnitureInvalid =
+    (touched.furnitureType || submitAttempted) && !formData.furnitureType;
+
   const handleChange = (field: keyof CustomOrderFormData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    if (errorMessage) {
+      setErrorMessage(null);
+    }
+  };
+
+  const validateAndFocus = () => {
+    setSubmitAttempted(true);
+    const trimmedName = formData.fullName.trim();
+    if (!trimmedName || !formData.furnitureType) {
+      setErrorMessage("Please enter your full name and select a furniture type.");
+      if (!trimmedName) {
+        fullNameRef.current?.focus();
+      } else {
+        furnitureTypeRef.current?.focus();
+      }
+      return false;
+    }
+    setErrorMessage(null);
+    return true;
   };
 
   const generateWhatsAppMessage = () => {
     return (
       `*CUSTOM ORDER REQUEST - HITECH WOOD HANDICRAFTS*\n\n` +
-      `👤 *Name:* ${formData.fullName || "Customer"}\n` +
-      `📞 *Phone:* ${formData.phone || "-"}\n` +
-      `✉️ *Email:* ${formData.email || "-"}\n` +
-      `🪑 *Item:* ${formData.furnitureType || "-"}\n` +
-      `🪵 *Material:* ${formData.material || "-"}\n` +
-      `📐 *Dimensions:* ${formData.dimensions || "-"}\n` +
-      `💰 *Budget:* ${formData.estimatedBudget || "-"}\n` +
-      `📝 *Requirements:* ${formData.requirements || "-"}\n` +
-      (fileName ? `📎 *Attachment:* ${fileName}\n` : "") +
+      `👤 *Name:* ${formData.fullName.trim() || "Customer"}\n` +
+      `🪑 *Furniture:* ${formData.furnitureType || "-"}\n` +
+      (fileNames.length > 0
+        ? `📎 *Reference Photos:* ${fileNames.join(", ")}\n`
+        : "") +
       `\n_Sent via HiTech Wood Website_`
     );
   };
 
   const handleWhatsAppSubmit = () => {
-    if (!formData.phone.trim()) {
-      setErrorMessage("Please enter your phone number to continue.");
+    if (!validateAndFocus()) {
       return;
     }
     const msg = generateWhatsAppMessage();
     const url = `https://wa.me/916304270702?text=${encodeURIComponent(msg)}`;
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.fullName.trim() || !formData.phone.trim() || !formData.furnitureType) {
-      setErrorMessage("Please fill in your name, phone, and furniture type.");
+    if (!validateAndFocus()) {
       return;
     }
 
-    setErrorMessage(null);
     setSubmitting(true);
 
     const randomNum = Math.floor(100000 + Math.random() * 900000);
     const orderId = `CUST-${randomNum}`;
+    const payload = {
+      id: orderId,
+      fullName: formData.fullName.trim(),
+      furnitureType: formData.furnitureType,
+      referencePhotos: fileNames,
+      fileName: fileNames.length > 0 ? fileNames.join(", ") : null,
+      createdAt: new Date().toISOString(),
+    };
 
     try {
       try {
         const docRef = doc(db, "custom_inquiries", orderId);
         await setDoc(docRef, {
-          id: orderId,
+          ...payload,
           userId: user?.uid || "guest",
-          ...formData,
-          fileName: fileName || null,
-          createdAt: new Date().toISOString(),
         });
       } catch (fsErr) {
         console.warn("Firestore custom inquiry fallback:", fsErr);
@@ -104,24 +129,31 @@ export default function CustomOrder() {
       try {
         const existing = localStorage.getItem("hitech_custom_inquiries");
         const list = existing ? JSON.parse(existing) : [];
-        list.unshift({
-          id: orderId,
-          ...formData,
-          fileName: fileName || null,
-          createdAt: new Date().toISOString(),
-        });
+        list.unshift(payload);
         localStorage.setItem("hitech_custom_inquiries", JSON.stringify(list));
       } catch (localErr) {
         console.error("Local storage error:", localErr);
       }
 
       setSubmittedId(orderId);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Custom order submission failed:", err);
       setErrorMessage("Failed to submit online. Please click 'Send via WhatsApp' instead!");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files ?? []).map((file) => file.name);
+    if (selected.length > 0) {
+      setFileNames((prev) => Array.from(new Set([...prev, ...selected])));
+    }
+    e.target.value = "";
+  };
+
+  const removeFile = (nameToRemove: string) => {
+    setFileNames((prev) => prev.filter((name) => name !== nameToRemove));
   };
 
   return (
@@ -133,7 +165,10 @@ export default function CustomOrder() {
           <span className="text-amber-800 text-[11px] font-bold uppercase tracking-widest block mb-0.5">
             Bespoke Woodworking
           </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
+          <h1
+            id={headingId}
+            className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight"
+          >
             Custom Order Request
           </h1>
           <p className="mt-1 text-xs text-gray-500 max-w-sm mx-auto">
@@ -144,180 +179,168 @@ export default function CustomOrder() {
         {/* Minimal Form Card */}
         <div className="bg-white rounded-2xl shadow-sm border border-stone-200/90 p-5 sm:p-6">
           {errorMessage && (
-            <div className="mb-3.5 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl font-medium">
+            <div
+              role="alert"
+              aria-live="polite"
+              className="mb-4 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl font-medium"
+            >
               {errorMessage}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-3">
-            {/* Contact Details */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                  Full Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Your full name"
-                  value={formData.fullName}
-                  onChange={(e) => handleChange("fullName", e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs sm:text-sm focus:ring-2 focus:ring-amber-800 focus:border-amber-800 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                  Phone (WhatsApp) *
-                </label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="+91 98765 43210"
-                  value={formData.phone}
-                  onChange={(e) => handleChange("phone", e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs sm:text-sm focus:ring-2 focus:ring-amber-800 focus:border-amber-800 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Email & Budget */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  placeholder="name@example.com"
-                  value={formData.email}
-                  onChange={(e) => handleChange("email", e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs sm:text-sm focus:ring-2 focus:ring-amber-800 focus:border-amber-800 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                  Estimated Budget (₹)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. ₹35,000 - ₹50,000"
-                  value={formData.estimatedBudget}
-                  onChange={(e) => handleChange("estimatedBudget", e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs sm:text-sm focus:ring-2 focus:ring-amber-800 focus:border-amber-800 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Furniture Type & Material */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                  Furniture Type *
-                </label>
-                <select
-                  required
-                  value={formData.furnitureType}
-                  onChange={(e) => handleChange("furnitureType", e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs sm:text-sm bg-white focus:ring-2 focus:ring-amber-800 focus:border-amber-800 focus:outline-none"
-                >
-                  <option value="">Select Category</option>
-                  <option value="Sofa">Sofa / Sectional</option>
-                  <option value="Doors">Wooden Door</option>
-                  <option value="Dining Table">Dining Table</option>
-                  <option value="Bed">Bed / Headboard</option>
-                  <option value="Wardrobe">Wardrobe</option>
-                  <option value="TV Unit">TV Unit</option>
-                  <option value="Office Furniture">Office Chair / Desk</option>
-                  <option value="Custom Project">Other Custom Piece</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                  Preferred Material
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Burma Teak, Sheesham, Oak"
-                  value={formData.material}
-                  onChange={(e) => handleChange("material", e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs sm:text-sm focus:ring-2 focus:ring-amber-800 focus:border-amber-800 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Dimensions & Reference Photo side-by-side */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                  Dimensions (L × W × H)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 7ft × 3ft × 3ft"
-                  value={formData.dimensions}
-                  onChange={(e) => handleChange("dimensions", e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs sm:text-sm focus:ring-2 focus:ring-amber-800 focus:border-amber-800 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                  Reference Photo / Sketch (Optional)
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <label className="flex-1 border border-gray-300 hover:border-amber-800 rounded-lg px-3 py-2 flex items-center justify-between cursor-pointer bg-gray-50/70 hover:bg-gray-50 transition text-xs sm:text-sm h-[38px]">
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) setFileName(file.name);
-                      }}
-                    />
-                    <span className="flex items-center gap-1.5 text-gray-600 truncate">
-                      <Paperclip size={13} className="text-amber-800 shrink-0" />
-                      <span className="truncate">{fileName ? fileName : "Attach photo/sketch"}</span>
-                    </span>
-                    <span className="text-[10px] text-gray-400 font-medium ml-1 shrink-0">Browse</span>
-                  </label>
-                  {fileName && (
-                    <button
-                      type="button"
-                      onClick={() => setFileName(null)}
-                      className="p-1.5 text-gray-400 hover:text-red-600 rounded-lg transition"
-                      title="Remove attachment"
-                    >
-                      <X size={15} />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Requirements Description */}
+          <form
+            onSubmit={handleSubmit}
+            noValidate
+            aria-labelledby={headingId}
+            className="space-y-4"
+          >
+            {/* Full Name */}
             <div>
-              <label className="block text-[11px] font-semibold text-gray-700 mb-1">
-                Requirements & Details
+              <label
+                htmlFor={fullNameId}
+                className="block text-xs font-semibold text-gray-700 mb-1.5"
+              >
+                Full Name <span aria-hidden="true">*</span>
               </label>
-              <textarea
-                rows={2}
-                placeholder="Describe your design, specific carving patterns, finish polish, or storage requirements..."
-                value={formData.requirements}
-                onChange={(e) => handleChange("requirements", e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-gray-300 text-xs sm:text-sm focus:ring-2 focus:ring-amber-800 focus:border-amber-800 focus:outline-none resize-none"
+              <input
+                ref={fullNameRef}
+                id={fullNameId}
+                name="fullName"
+                type="text"
+                required
+                autoComplete="name"
+                enterKeyHint="next"
+                placeholder="Your full name"
+                value={formData.fullName}
+                aria-invalid={fullNameInvalid ? "true" : "false"}
+                aria-describedby={fullNameInvalid ? fullNameErrorId : undefined}
+                onChange={(e) => handleChange("fullName", e.target.value)}
+                onBlur={() =>
+                  setTouched((prev) =>
+                    formData.fullName !== "" || prev.fullName
+                      ? { ...prev, fullName: true }
+                      : prev
+                  )
+                }
+                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-gray-400 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-800 aria-[invalid=true]:border-red-600 aria-[invalid=true]:bg-red-50/40"
               />
+              {fullNameInvalid && (
+                <p id={fullNameErrorId} className="mt-1 text-xs text-red-700">
+                  Please enter your full name.
+                </p>
+              )}
+            </div>
+
+            {/* Furniture Type */}
+            <div>
+              <label
+                htmlFor={furnitureTypeId}
+                className="block text-xs font-semibold text-gray-700 mb-1.5"
+              >
+                Furniture <span aria-hidden="true">*</span>
+              </label>
+              <select
+                ref={furnitureTypeRef}
+                id={furnitureTypeId}
+                name="furnitureType"
+                required
+                value={formData.furnitureType}
+                aria-invalid={furnitureInvalid ? "true" : "false"}
+                aria-describedby={furnitureInvalid ? furnitureErrorId : undefined}
+                onChange={(e) => {
+                  handleChange("furnitureType", e.target.value);
+                  setTouched((prev) => ({ ...prev, furnitureType: true }));
+                }}
+                onBlur={() => {
+                  if (formData.furnitureType !== "" || submitAttempted) {
+                    setTouched((prev) => ({ ...prev, furnitureType: true }));
+                  }
+                }}
+                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-gray-400 text-base sm:text-sm bg-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-800 aria-[invalid=true]:border-red-600 aria-[invalid=true]:bg-red-50/40"
+              >
+                <option value="" disabled>
+                  Select Category
+                </option>
+                <option value="Sofa">Sofa / Sectional</option>
+                <option value="Doors">Wooden Door</option>
+                <option value="Dining Table">Dining Table</option>
+                <option value="Bed">Bed / Headboard</option>
+                <option value="Wardrobe">Wardrobe</option>
+                <option value="TV Unit">TV Unit</option>
+                <option value="Office Furniture">Office Chair / Desk</option>
+                <option value="Custom Project">Other Custom Piece</option>
+              </select>
+              {furnitureInvalid && (
+                <p id={furnitureErrorId} className="mt-1 text-xs text-red-700">
+                  Please select a furniture category.
+                </p>
+              )}
+            </div>
+
+            {/* Reference Photos */}
+            <div>
+              <span
+                id={photosLabelId}
+                className="block text-xs font-semibold text-gray-700 mb-1.5"
+              >
+                Reference Photos (Optional)
+              </span>
+              <label
+                htmlFor={photosId}
+                className="w-full min-h-[44px] border border-gray-400 hover:border-amber-800 focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-amber-800 rounded-lg px-3 py-2 flex items-center justify-between cursor-pointer bg-gray-50/70 hover:bg-gray-50 transition text-sm"
+              >
+                <input
+                  id={photosId}
+                  name="referencePhotos"
+                  type="file"
+                  accept="image/*,.pdf"
+                  multiple
+                  aria-labelledby={photosLabelId}
+                  className="sr-only"
+                  onChange={handleFilesSelected}
+                />
+                <span className="flex items-center gap-2 text-gray-600 truncate">
+                  <Paperclip size={15} className="text-amber-800 shrink-0" />
+                  <span className="truncate">
+                    {fileNames.length > 0
+                      ? `${fileNames.length} photo${fileNames.length > 1 ? "s" : ""} selected — add more`
+                      : "Attach reference photos"}
+                  </span>
+                </span>
+                <span className="text-xs text-gray-500 font-medium ml-2 shrink-0">
+                  Browse
+                </span>
+              </label>
+
+              {fileNames.length > 0 && (
+                <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Selected reference photos">
+                  {fileNames.map((name) => (
+                    <li
+                      key={name}
+                      className="inline-flex items-center gap-1.5 bg-stone-100 border border-stone-200 text-gray-700 text-xs px-2.5 py-1 rounded-lg max-w-full"
+                    >
+                      <span className="truncate max-w-[200px]">{name}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeFile(name)}
+                        className="text-gray-500 hover:text-red-600 rounded focus-visible:outline-2 focus-visible:outline-amber-800"
+                        aria-label={`Remove ${name}`}
+                        title={`Remove ${name}`}
+                      >
+                        <X size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             {/* Dual Action Buttons */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={handleWhatsAppSubmit}
-                className="w-full bg-[#25D366] hover:bg-[#20ba59] text-white py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] bg-[#25D366] hover:bg-[#20ba59] text-white py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition flex items-center justify-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
               >
                 <MessageCircle size={15} className="fill-current" />
                 <span>Send via WhatsApp</span>
@@ -326,7 +349,7 @@ export default function CustomOrder() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full bg-amber-800 hover:bg-amber-900 text-white py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full min-h-[44px] bg-amber-800 hover:bg-amber-900 text-white py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm shadow-xs transition flex items-center justify-center gap-2 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
               >
                 <Send size={14} />
                 <span>{submitting ? "Submitting..." : "Submit Online"}</span>
